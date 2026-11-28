@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.3] - 2026-11-28
+### Fixed
+- Meanings: markup inside a Wikipedia link label (`{{w|…|''Goethe''}}`)
+  is stripped instead of ending up in the text.
+- Meanings: a template dropped in the middle of a sentence no longer
+  leaves a double space behind.
+
 ## [0.16.2] - 2026-11-28
 ### Fixed
 - Meanings: Wikipedia link templates (`{{w|…}}`, `{{WP|…}}`) keep their

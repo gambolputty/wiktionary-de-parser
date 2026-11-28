@@ -32,6 +32,8 @@ TAG_GROUP_PATTERN = re.compile(r"([^,()]+(?:\([^)]+\))?)")
 HTML_TAG_PATTERN = re.compile(r"<(\w+)[^>]*>.*?</\1>|<[^>]+/>", re.DOTALL)
 # Unpaired line breaks, including the malformed ``</br>`` editors type.
 LINE_BREAK_PATTERN = re.compile(r"</?br\s*>", re.IGNORECASE)
+# A template dropped mid-sentence leaves the spaces on both sides behind.
+MULTI_SPACE_PATTERN = re.compile(r" {2,}")
 VALID_TEMPLATE_NAME_PATTERN = re.compile(r"^[a-zA-ZäöüÄÖÜß0-9\- \.]+$")
 TAG_PAREN_PATTERN = re.compile(r"^(.+?)\s*\(([^)]+)\)$")
 
@@ -73,7 +75,11 @@ class WikiListItem:
                 return ""
             if name in LINK_TEMPLATES:
                 positional = [a for a in template.arguments if a.positional]
-                return positional[-1].value.strip() if positional else ""
+                if not positional:
+                    return ""
+                # The label may carry its own markup (``''Goethe''``),
+                # which plain_text() leaves alone in replacement strings.
+                return wtp.remove_markup(positional[-1].value).strip()
             if name == "Üt":
                 return TemplateParser(template).parse_ut_template()
             if name == "CH&LI":
@@ -92,7 +98,7 @@ class WikiListItem:
         text = parsed_wikitext.plain_text(replace_templates=replace_templates)
         text = LEADING_DASH_PATTERN.sub("", text)
         text = NUMBERED_LIST_PATTERN.sub("", text)
-        return text.strip()
+        return MULTI_SPACE_PATTERN.sub(" ", text).strip()
 
     @staticmethod
     def strip_html_tags(text: str) -> str:

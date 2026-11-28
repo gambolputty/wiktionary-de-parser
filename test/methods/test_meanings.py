@@ -247,3 +247,13 @@ class TestMeaningTemplates:
         assert self._parse(":[1] Eigendrehung eines Balles</br>") == [
             Meaning(text="Eigendrehung eines Balles")
         ]
+
+    def test_wikipedia_link_label_markup_is_stripped(self):
+        assert self._parse(
+            ":[1] Werk von {{w|Johann Wolfgang von Goethe|''Goethe''}}"
+        ) == [Meaning(text="Werk von Goethe")]
+
+    def test_template_dropped_mid_sentence_leaves_single_space(self):
+        assert self._parse(":[1] ein {{gM}} Lehrer") == [
+            Meaning(text="ein Lehrer")
+        ]
