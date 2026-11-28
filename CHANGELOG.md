@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.2] - 2026-11-28
+### Fixed
+- Meanings: Wikipedia link templates (`{{w|…}}`, `{{WP|…}}`) keep their
+  link text. They were dropped, which cut sentences short ("Professor
+  an der" for *Yale-Professor*).
+- Meanings: the generic-masculine marker `{{gM}}` no longer shows up as
+  the tag `gM` and as a leading "gM " in the text.
+- Meanings: unpaired `<br>` / `</br>` are removed from the text.
+
 ## [0.16.1] - 2026-11-28
 ### Fixed
 - `WiktionaryDump.download_dump()` sends a descriptive `User-Agent`.

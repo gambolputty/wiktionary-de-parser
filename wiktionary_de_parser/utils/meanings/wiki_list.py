@@ -15,7 +15,11 @@ from wiktionary_de_parser.models import Meaning
 from wiktionary_de_parser.utils.meanings.tags import TEMPLATE_NAME_MAPPING
 from wiktionary_de_parser.utils.meanings.template_parser import TemplateParser
 
-IGNORED_TEMPLATES = {"WP", "Internetquelle", "NNBSP", "MZ", "DOI"}
+# ``gM`` only marks a sense as generic masculine; it carries no text.
+IGNORED_TEMPLATES = {"WP", "Internetquelle", "NNBSP", "MZ", "DOI", "gM"}
+# Wikipedia link templates: ``{{WP|Target}}`` / ``{{w|Target|Label}}``
+# render as a link whose text is the last positional argument.
+LINK_TEMPLATES = {"WP", "w"}
 LEADING_DASH_PATTERN = re.compile(r"^— ")
 NUMBERED_LIST_PATTERN = re.compile(r"^\[(?:\d+(?:\.\d+)*[a-z]?|[a-z])\] ")
 PAREN_MATCH_PATTERN = re.compile(r"^\s*\(([^)]{2,50})\)\s*(.+)")
@@ -26,6 +30,8 @@ TAG_GROUP_PATTERN = re.compile(r"([^,()]+(?:\([^)]+\))?)")
 # the opening one, so an unclosed ``<ref>`` cannot over-match to the
 # next unrelated ``</…>`` and swallow content in between.
 HTML_TAG_PATTERN = re.compile(r"<(\w+)[^>]*>.*?</\1>|<[^>]+/>", re.DOTALL)
+# Unpaired line breaks, including the malformed ``</br>`` editors type.
+LINE_BREAK_PATTERN = re.compile(r"</?br\s*>", re.IGNORECASE)
 VALID_TEMPLATE_NAME_PATTERN = re.compile(r"^[a-zA-ZäöüÄÖÜß0-9\- \.]+$")
 TAG_PAREN_PATTERN = re.compile(r"^(.+?)\s*\(([^)]+)\)$")
 
@@ -65,6 +71,9 @@ class WikiListItem:
             name = template.name
             if name == "K":
                 return ""
+            if name in LINK_TEMPLATES:
+                positional = [a for a in template.arguments if a.positional]
+                return positional[-1].value.strip() if positional else ""
             if name == "Üt":
                 return TemplateParser(template).parse_ut_template()
             if name == "CH&LI":
@@ -88,7 +97,8 @@ class WikiListItem:
     @staticmethod
     def strip_html_tags(text: str) -> str:
         """Strip HTML tags AND their content from the text."""
-        return HTML_TAG_PATTERN.sub("", text)
+        text = HTML_TAG_PATTERN.sub("", text)
+        return LINE_BREAK_PATTERN.sub(" ", text)
 
     @staticmethod
     def sanitize_template_name(text: str) -> str:

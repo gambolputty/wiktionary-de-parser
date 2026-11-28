@@ -31,6 +31,13 @@ class TestStripHtmlTags:
     def test_no_tags(self):
         assert WikiListItem.strip_html_tags("plain text") == "plain text"
 
+    def test_unpaired_line_breaks(self):
+        """Editors type ``<br>`` and the malformed ``</br>`` at line ends
+        (e.g. Topspin); neither has a partner tag to pair with."""
+        assert WikiListItem.strip_html_tags("one</br>") == "one "
+        assert WikiListItem.strip_html_tags("one<br>two") == "one two"
+        assert WikiListItem.strip_html_tags("one<BR >two") == "one two"
+
 
 class TestParseMeanings:
     def test_simple_meaning(self):
@@ -194,3 +201,49 @@ class TestRunWithMultilineRefBeforeFindParagraph:
         assert result[0].text == "etwas Definition"
         # The Synonyme section's ``[[other]]`` must not leak into Bedeutungen.
         assert "other" not in result[0].text
+
+
+class TestMeaningTemplates:
+    def _parse(self, body: str) -> list[Meaning] | None:
+        return parse(make_entry("{{Bedeutungen}}\n" + body + "\n"))
+
+    def test_wikipedia_link_keeps_its_text(self):
+        """``{{w|…}}`` and ``{{WP|…}}`` render as a link; dropping them cut
+        the sentence short ("Professor an der")."""
+        assert self._parse(
+            ":[1] [[Professor]] an der {{w|Yale University}}"
+        ) == [Meaning(text="Professor an der Yale University")]
+        assert self._parse(
+            ":[1] Fan der britischen Gruppe {{WP|The Beatles}}"
+        ) == [Meaning(text="Fan der britischen Gruppe The Beatles")]
+
+    def test_wikipedia_link_uses_the_label_when_given(self):
+        assert self._parse(":[1] Stadt am {{w|Main (Fluss)|Main}}") == [
+            Meaning(text="Stadt am Main")
+        ]
+
+    def test_wikipedia_link_is_not_a_tag(self):
+        result = self._parse(":[1] Fan von {{WP|The Beatles}}")
+        assert result is not None
+        assert result[0].tags == []
+
+    def test_generic_masculine_marker_leaves_no_trace(self):
+        """``{{gM}}`` used to end up as the tag "gM" and as a leading
+        "gM " in the text (Visagist, Aufdecker)."""
+        assert self._parse(":[1] {{gM}} Person, die Gesichter schminkt") == [
+            Meaning(text="Person, die Gesichter schminkt")
+        ]
+        assert self._parse(
+            ":[1] {{K|besonders|Österreich|Schweiz}} {{gM}} Person, die "
+            "Missstände an die Öffentlichkeit bringt"
+        ) == [
+            Meaning(
+                text="Person, die Missstände an die Öffentlichkeit bringt",
+                tags=["besonders Österreich", "Schweiz"],
+            )
+        ]
+
+    def test_trailing_line_break_is_removed(self):
+        assert self._parse(":[1] Eigendrehung eines Balles</br>") == [
+            Meaning(text="Eigendrehung eines Balles")
+        ]
