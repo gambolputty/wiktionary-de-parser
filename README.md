@@ -35,6 +35,13 @@ dump = WiktionaryDump(
 # Or download into a directory on first call.
 dump = WiktionaryDump(dump_dir_path="dumps/")
 dump.download_dump()
+
+# Wikimedia requires a descriptive User-Agent. The library sends its own
+# by default; pass yours if you download regularly.
+dump = WiktionaryDump(
+    dump_dir_path="dumps/",
+    user_agent="my-app/1.0 (https://example.org; contact@example.org)",
+)
 ```
 
 ### Parsing entries (serial)

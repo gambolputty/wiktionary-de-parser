@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.1] - 2026-11-28
+### Fixed
+- `WiktionaryDump.download_dump()` sends a descriptive `User-Agent`.
+  Wikimedia now rejects requests without one (HTTP 403), which made
+  0.16.0 save the short error message as the dump file and return
+  normally; parsing then failed with an unrelated lxml error.
+- `download_dump()` raises on HTTP errors and on truncated transfers,
+  and writes to a `.part` file that is renamed only once complete, so a
+  failed download never leaves a file that looks like a dump.
+- `download_dump()` creates the parent directory of `dump_file_path` if
+  it is missing.
+
+### Added
+- `WiktionaryDump(user_agent=...)` to send your own `User-Agent`
+  (recommended for regular downloads, see https://w.wiki/4wJS).
+
 ## [0.16.0] - 2026-05-28
 ### Breaking changes
 - Requires Python 3.13+ (was 3.11+).

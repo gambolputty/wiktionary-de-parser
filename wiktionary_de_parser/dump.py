@@ -15,6 +15,7 @@ import multiprocessing
 import os
 import shutil
 import subprocess
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Iterator
 
@@ -23,6 +24,19 @@ from lxml import etree
 from tqdm import tqdm
 
 from wiktionary_de_parser.models import ParsedEntry, WiktionaryPage
+
+try:
+    _PACKAGE_VERSION = version("wiktionary-de-parser")
+except PackageNotFoundError:  # running from a source tree without install
+    _PACKAGE_VERSION = "unknown"
+
+# Wikimedia rejects requests without a descriptive User-Agent (HTTP 403,
+# see https://w.wiki/4wJS). Callers running regular or heavy downloads
+# should pass their own ``user_agent`` with contact details.
+DEFAULT_USER_AGENT = (
+    f"wiktionary-de-parser/{_PACKAGE_VERSION} "
+    "(https://github.com/gambolputty/wiktionary-de-parser)"
+)
 
 # Credits: https://github.com/tatuylonen/wikitextprocessor/blob/958098c50df1a116ee5549f7e4d9352f349265d7/src/wikitextprocessor/dumpparser.py
 
@@ -115,8 +129,10 @@ class WiktionaryDump:
         dump_dir_path: Path | str | None = None,
         dump_download_url: str = DEFAULT_WIKTIONARY_DUMP_URL,
         dump_file_path: Path | str | None = None,
+        user_agent: str = DEFAULT_USER_AGENT,
     ):
         self.dump_download_url = dump_download_url
+        self.user_agent = user_agent
 
         if dump_file_path:
             self.dump_file_path = Path(dump_file_path)
@@ -132,24 +148,47 @@ class WiktionaryDump:
             )
 
     def download_dump(self) -> None:
-        """Download the dump file if it isn't already present."""
+        """Download the dump file if it isn't already present.
+
+        Raises ``requests.RequestException`` when the server rejects the
+        request or the transfer breaks off. The data is written to a
+        ``.part`` file and only renamed once complete, so a failed
+        download never leaves a file that looks like a dump.
+        """
         if self.dump_file_path.exists():
             return
 
-        response = requests.get(self.dump_download_url, stream=True)
-        total = int(response.headers.get("content-length", 0))
-        bar = tqdm(
-            total=total,
-            unit="iB",
-            unit_scale=True,
-            unit_divisor=1024,
-            desc="Downloading Wiktionary dump",
+        self.dump_file_path.parent.mkdir(parents=True, exist_ok=True)
+        part_path = self.dump_file_path.with_name(
+            self.dump_file_path.name + ".part"
         )
-
-        with open(self.dump_file_path, "wb") as f:
-            for chunk in response.iter_content(chunk_size=1024):
-                size = f.write(chunk)
-                bar.update(size)
+        try:
+            with requests.get(
+                self.dump_download_url,
+                stream=True,
+                headers={"User-Agent": self.user_agent},
+                timeout=60,
+            ) as response:
+                response.raise_for_status()
+                with (
+                    tqdm(
+                        total=int(response.headers.get("content-length", 0)),
+                        unit="iB",
+                        unit_scale=True,
+                        unit_divisor=1024,
+                        desc="Downloading Wiktionary dump",
+                    ) as bar,
+                    open(part_path, "wb") as f,
+                ):
+                    # A body shorter than the announced Content-Length
+                    # makes iter_content raise, so reaching the rename
+                    # means the transfer was complete.
+                    for chunk in response.iter_content(chunk_size=1 << 20):
+                        f.write(chunk)
+                        bar.update(len(chunk))
+            part_path.replace(self.dump_file_path)
+        finally:
+            part_path.unlink(missing_ok=True)
 
     def pages(self) -> Iterator[WiktionaryPage]:
         """Yield ``WiktionaryPage`` objects from the dump."""

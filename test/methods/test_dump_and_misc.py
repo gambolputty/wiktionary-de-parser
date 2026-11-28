@@ -5,18 +5,23 @@
 - ``WiktionaryDump.iter_parsed(workers=1)`` smoke
 - ``WiktionaryDump.pages()`` incl. the ``bz2.open`` fallback path
 - ``WiktionaryDump`` constructor variants
+- ``WiktionaryDump.download_dump()`` against a local HTTP server
 """
 
 from __future__ import annotations
 
 import bz2
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import requests
 
 from test.methods.helpers import make_entry
 
 from wiktionary_de_parser import WiktionaryDump
+from wiktionary_de_parser.dump import DEFAULT_USER_AGENT
 from wiktionary_de_parser.parsers.hyphenation import parse as parse_hyphenation
 from wiktionary_de_parser.parsers.inflection import (
     parse_inflection_from_wikitext,
@@ -353,6 +358,133 @@ class TestDumpConstructor:
     def test_requires_a_path(self):
         with pytest.raises(ValueError):
             WiktionaryDump()
+
+
+@pytest.fixture
+def dump_server():
+    """Local HTTP server standing in for dumps.wikimedia.org.
+
+    Mirrors the real server's behaviour that broke 0.16.0: requests
+    without a User-Agent get a 403 with a short plain-text body. Tests
+    set ``server.body`` / ``server.announced_length`` to shape the reply
+    and read the received headers from ``server.seen_user_agents``.
+    """
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            server = self.server
+            user_agent = self.headers.get("User-Agent", "")
+            server.seen_user_agents.append(user_agent)
+            if not user_agent or user_agent.startswith("python-requests"):
+                body = b"Please set a user-agent and respect our robot policy"
+                self.send_response(403)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(200)
+            self.send_header(
+                "Content-Length",
+                str(server.announced_length or len(server.body)),
+            )
+            self.end_headers()
+            self.wfile.write(server.body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.body = b"dump-bytes" * 1000
+    server.announced_length = None
+    server.seen_user_agents = []
+    server.url = f"http://127.0.0.1:{server.server_port}/dump.xml.bz2"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+class TestDownloadDump:
+    def test_downloads_with_default_user_agent(self, tmp_path, dump_server):
+        target = tmp_path / "dump.xml.bz2"
+        dump = WiktionaryDump(
+            dump_file_path=target, dump_download_url=dump_server.url
+        )
+
+        dump.download_dump()
+
+        assert target.read_bytes() == dump_server.body
+        assert dump_server.seen_user_agents == [DEFAULT_USER_AGENT]
+        assert DEFAULT_USER_AGENT.startswith("wiktionary-de-parser/")
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_custom_user_agent_is_sent(self, tmp_path, dump_server):
+        dump = WiktionaryDump(
+            dump_file_path=tmp_path / "dump.xml.bz2",
+            dump_download_url=dump_server.url,
+            user_agent="my-app/1.0 (contact@example.org)",
+        )
+
+        dump.download_dump()
+
+        assert dump_server.seen_user_agents == [
+            "my-app/1.0 (contact@example.org)"
+        ]
+
+    def test_http_error_raises_and_leaves_no_file(self, tmp_path, dump_server):
+        """A rejected request must not be saved as if it were the dump —
+        0.16.0 wrote the 403 body to disk and returned normally."""
+        target = tmp_path / "dump.xml.bz2"
+        dump = WiktionaryDump(
+            dump_file_path=target,
+            dump_download_url=dump_server.url,
+            user_agent="",
+        )
+
+        with pytest.raises(requests.HTTPError):
+            dump.download_dump()
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_truncated_download_raises_and_leaves_no_file(
+        self, tmp_path, dump_server
+    ):
+        dump_server.announced_length = len(dump_server.body) + 500
+        target = tmp_path / "dump.xml.bz2"
+        dump = WiktionaryDump(
+            dump_file_path=target, dump_download_url=dump_server.url
+        )
+
+        with pytest.raises(requests.RequestException):
+            dump.download_dump()
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_creates_missing_parent_directory(self, tmp_path, dump_server):
+        target = tmp_path / "new" / "nested" / "dump.xml.bz2"
+        dump = WiktionaryDump(
+            dump_file_path=target, dump_download_url=dump_server.url
+        )
+
+        dump.download_dump()
+
+        assert target.read_bytes() == dump_server.body
+
+    def test_existing_file_is_not_downloaded_again(self, tmp_path, dump_server):
+        target = tmp_path / "dump.xml.bz2"
+        target.write_bytes(b"already here")
+        dump = WiktionaryDump(
+            dump_file_path=target, dump_download_url=dump_server.url
+        )
+
+        dump.download_dump()
+
+        assert target.read_bytes() == b"already here"
+        assert dump_server.seen_user_agents == []
 
 
 class TestHyphenationReturnsNoneWithoutSection:
