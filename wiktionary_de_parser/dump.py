@@ -33,10 +33,7 @@ except PackageNotFoundError:  # running from a source tree without install
 # Wikimedia rejects requests without a descriptive User-Agent (HTTP 403,
 # see https://w.wiki/4wJS). Callers running regular or heavy downloads
 # should pass their own ``user_agent`` with contact details.
-DEFAULT_USER_AGENT = (
-    f"wiktionary-de-parser/{_PACKAGE_VERSION} "
-    "(https://github.com/gambolputty/wiktionary-de-parser)"
-)
+DEFAULT_USER_AGENT = f"wiktionary-de-parser/{_PACKAGE_VERSION}"
 
 # Credits: https://github.com/tatuylonen/wikitextprocessor/blob/958098c50df1a116ee5549f7e4d9352f349265d7/src/wikitextprocessor/dumpparser.py
 
